@@ -1,0 +1,96 @@
+:root {
+  --bg: #121115; --card: #1c1b21; --line: #3a3742; --text: #e8e6ee; --dim: #a6a2b2;
+  --accent: #c9b6ff; --accent-dim: #3b3158;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto; max-width: 860px; padding: 0 10px 60px;
+  background: var(--bg); color: var(--text);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+input, select, textarea, button { font: inherit; color: inherit; }
+input, select, textarea {
+  width: 100%; min-width: 0; padding: 8px 10px;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+}
+textarea { resize: vertical; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button {
+  padding: 7px 14px; cursor: pointer;
+  background: var(--card); border: 1px solid var(--line); border-radius: 999px; color: var(--accent);
+}
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent-dim); border-color: var(--accent-dim); color: var(--text); }
+button.link { background: none; border-color: transparent; }
+button.round { width: 36px; height: 36px; padding: 0; flex: none; }
+[hidden] { display: none !important; }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0; }
+.toolbar select { width: 220px; }
+.sticky { position: sticky; top: 0; z-index: 2; background: var(--bg); padding-top: 6px; }
+.summary { display: flex; flex-wrap: wrap; gap: 4px 22px; font-weight: 700; }
+.hp { color: #ff9b9b; } .mana { color: #8fc4ff; } .hex { color: #9be0a3; } .coins { color: #ffd479; }
+nav { display: flex; overflow-x: auto; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+nav button { background: none; border: 0; border-bottom: 3px solid transparent; border-radius: 0; color: var(--dim); }
+nav button.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+section { display: flex; flex-direction: column; gap: 8px; }
+.card { background: var(--card); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+h2 { font-size: 17px; margin: 4px 0 0; }
+p { margin: 0; }
+p:empty { display: none; }
+hr { width: 100%; border: 0; height: 6px; margin: 10px 0; background: var(--line); border-radius: 3px; }
+b { font-size: 18px; }
+.note { font-size: 13px; color: var(--dim); }
+.bad { color: #ff9b9b; }
+.hint { font-size: 13px; color: #9be0a3; }
+.line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.line > select { width: auto; max-width: 100%; }
+.inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.inline select { width: auto; }
+.short { width: 100px; }
+.row-name { width: 56px; }
+.check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+
+.stat {
+  display: grid; align-items: center; gap: 2px 12px; padding: 6px 0;
+  grid-template-columns: 3.5rem 9rem 3.5rem 6rem 7rem 1fr;
+  grid-template-areas: "mod name total points items ." "notes notes notes notes notes notes";
+}
+.stat .mod { grid-area: mod; color: var(--accent); }
+.stat-name { grid-area: name; }
+.stat .total { grid-area: total; }
+.field-points { grid-area: points; }
+.field-items { grid-area: items; }
+.stat label small { display: block; color: var(--dim); font-size: 11px; }
+.stat .note { grid-area: notes; }
+
+.entry { display: grid; grid-template-columns: 1fr 2fr auto; gap: 8px; align-items: start; margin-top: 6px; }
+.add { align-self: flex-start; }
+
+.numbers { font-weight: 700; white-space: pre-wrap; }
+#weapons { display: flex; flex-direction: column; gap: 8px; }
+#weapon-choice { flex: 1; width: auto; }
+.weapon button { align-self: flex-start; }
+details summary { cursor: pointer; padding: 4px 0; }
+details p { margin-top: 6px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; margin: 0; }
+
+#toast {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 20px); padding: 10px 16px;
+  background: var(--accent); color: #1a1426; border-radius: 8px;
+  opacity: 0; pointer-events: none; transition: opacity .2s;
+}
+#toast.show { opacity: 1; }
+
+@media (max-width: 560px) {
+  .stat {
+    grid-template-columns: 3.5rem 1fr 1fr;
+    grid-template-areas: "mod name total" "points points items" "notes notes notes";
+  }
+  .stat .total { text-align: right; }
+  .entry { grid-template-columns: 1fr auto; }
+  .entry textarea { grid-column: 1 / -1; grid-row: 2; }
+}

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Fantasy — лист персонажа</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="toolbar">
+    <select id="saved" aria-label="Сохранённые персонажи"></select>
+    <button id="btn-load">Загрузить</button>
+    <button id="btn-save" class="primary">Сохранить</button>
+    <button id="btn-delete">Удалить</button>
+    <button id="btn-new">Новый</button>
+    <button id="btn-export">Скачать файл</button>
+    <button id="btn-import">Открыть файл</button>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </div>
+
+  <div class="sticky">
+    <div class="summary">
+      <span class="hp" id="top-hp"></span>
+      <span class="mana" id="top-mana"></span>
+      <span class="hex" id="top-hex"></span>
+      <span class="coins" id="top-coins"></span>
+    </div>
+    <nav>
+      <button data-tab="sheet" class="active">Персонаж</button>
+      <button data-tab="combat">Бой</button>
+      <button data-tab="weapons">Оружие</button>
+      <button data-tab="rules">Правила</button>
+    </nav>
+  </div>
+
+  <main>
+    <section id="tab-sheet" class="card">
+      <h2><label for="f-name">Имя:</label></h2>
+      <input id="f-name" data-field="name" autocomplete="off">
+      <h2><label for="f-class">Класс:</label></h2>
+      <input id="f-class" data-field="class" autocomplete="off">
+      <h2><label for="f-race">Раса:</label></h2>
+      <input id="f-race" data-field="race" autocomplete="off">
+      <h2><label for="alignment">Мировоззрение:</label></h2>
+      <select id="alignment"></select>
+      <p class="note" id="align-text"></p>
+      <h2>Размер персонажа:</h2>
+      <div class="line">
+        <b id="size-name"></b>
+        <label class="inline">Рост, см <input type="number" id="height" min="0" class="short"></label>
+      </div>
+      <h2>Уровень:</h2>
+      <div class="line">
+        <button id="level-down" class="round" aria-label="Уровень меньше">−</button>
+        <b id="level"></b>
+        <button id="level-up" class="round" aria-label="Уровень больше">+</button>
+        <label class="inline">Сложность <select id="difficulty"></select></label>
+      </div>
+      <p class="note" id="reward-text"></p>
+      <div><button id="btn-recalc" class="link">Пересчитать уровни по текущим статам</button></div>
+      <hr>
+      <h2>HP:</h2><b id="hp"></b>
+      <h2>Mana:</h2><b id="mana"></b>
+      <h2>Хексы передвижения:</h2>
+      <div class="line">
+        <b id="hex"></b>
+        <select class="hex-main" aria-label="Основная характеристика для получения хексов"></select>
+      </div>
+      <p id="armor"></p>
+      <hr>
+      <p class="note" id="points-text"></p>
+      <div id="stats"></div>
+      <hr>
+      <h2>Навыки:</h2>
+      <p class="note" id="skills-text"></p>
+      <div data-list="skills"></div>
+      <hr>
+      <h2>Расовые способности:</h2>
+      <div data-list="racial"></div>
+      <hr>
+      <h2>Божество:</h2>
+      <div data-list="deity"></div>
+      <hr>
+      <h2>Аспект:</h2>
+      <div data-list="aspect"></div>
+      <hr>
+      <h2>Инвентарь:</h2>
+      <div data-list="inventory" data-label="Характеристики"></div>
+      <hr>
+      <h2>Монеты судьбы:</h2>
+      <div class="line">
+        <button id="coin-down" class="round" aria-label="Монет меньше">−</button>
+        <b id="coins"></b>
+        <button id="coin-up" class="round" aria-label="Монет больше">+</button>
+      </div>
+    </section>
+
+    <section id="tab-combat" hidden>
+      <div class="card">
+        <h2>HP и Mana</h2>
+        <label class="inline">Значение <input type="number" id="amount" value="1" min="0" class="short"></label>
+        <div class="line"><span class="row-name">HP</span><button id="hp-damage">Урон</button><button id="hp-heal">Лечение</button></div>
+        <div class="line"><span class="row-name">Mana</span><button id="mana-spend">Потратить</button><button id="mana-restore">Восстановить</button></div>
+        <div><button id="btn-rest">Отдых (восстановить всё)</button></div>
+      </div>
+      <div class="card">
+        <h2>Передвижение</h2>
+        <div class="line">
+          <label class="inline">База (решает ГМ) <select id="hex-base"><option>4</option><option>5</option></select></label>
+          <label class="inline">Основная характеристика <select class="hex-main"></select></label>
+        </div>
+        <label class="check"><input type="checkbox" id="free-hands"> В руках нет оружия и щита (+1 хекс)</label>
+        <p class="note" id="hex-hint"></p>
+        <label class="inline">Хексов <input type="number" id="hex-amount" value="1" min="0" class="short"></label>
+        <div class="line"><button id="hex-go">Пройти</button><button id="hex-back">Вернуть</button></div>
+        <div class="line"><button id="btn-dash">Рывок</button><button id="btn-turn" class="primary">Новый ход</button></div>
+      </div>
+    </section>
+
+    <section id="tab-weapons" hidden>
+      <p class="note">Оружие из инвентаря и аспекта появляется здесь само. Остальное можно добавить вручную.</p>
+      <div class="line">
+        <select id="weapon-choice" aria-label="Оружие или щит"></select>
+        <button id="btn-add-weapon" class="primary">Добавить</button>
+      </div>
+      <div id="weapons"></div>
+    </section>
+
+    <section id="tab-rules" hidden></section>
+  </main>
+
+  <div id="toast" role="status"></div>
+
+  <script src="data.js"></script>
+  <script src="rules.js"></script>
+  <script src="effects.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
