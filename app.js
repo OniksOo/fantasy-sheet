@@ -10,6 +10,14 @@ const SLOTS = ['skills', 'professions'];  // число полей задаёт�
 const EFFECT_LISTS = ['skills', 'professions', 'racial', 'aspect', 'inventory']; // их текст даёт бонусы
 const GENITIVE = { 'Сила': 'силы', 'Ловкость': 'ловкости', 'Интеллект': 'интеллекта', 'Мудрость': 'мудрости', 'Харизма': 'харизмы', 'Телосложение': 'телосложения' };
 
+// разделы, после которых можно поставить свой блок
+const PLACES = {
+  hex: 'после хексов', stats: 'после характеристик', skills: 'после навыков', racial: 'после расовых способностей',
+  deity: 'после божества', aspect: 'после аспекта', professions: 'после профессий', inventory: 'после инвентаря',
+};
+const BODY_PARTS = ['Голова: Здорова - нет.', 'Левая рука: Здорова - нет.', 'Правая рука: Здорова - нет.',
+  'Туловище: Здорово - нет.', 'Левая нога: Здорова - нет.', 'Правая нога: Здорова - нет.', '(при наличии)Хвост: Здоров - нет.'].join('\n');
+
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
@@ -41,6 +49,9 @@ function newCharacter() {
     skills: [], professions: [], racial: [], deity: [], aspect: [], inventory: [],
     fist_stat: 'Сила', armor_mod: 0, use_armor: true,
     weapons: [], hidden_weapons: [], weapon_settings: {}, had_weapons: false,
+    pools: [],  // свои шкалы: {name, base, per, every, stat, lost}
+    blocks: [], // свои блоки: {title, text, after}
+    weight: { on: false, base: 40, per: 1, every: 1, stat: 'Сила' },
   };
 }
 
@@ -88,6 +99,18 @@ function normalize(data) {
   if (R.STATS.includes(data.fist_stat)) c.fist_stat = data.fist_stat;
   c.armor_mod = int(data.armor_mod);
   c.use_armor = data.use_armor !== false;
+
+  const objects = (v) => (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object');
+  const string = (v) => (typeof v === 'string' ? v : '');
+  const rule = (r, base) => ({
+    base: int(r?.base, base), per: int(r?.per, 1), every: Math.max(int(r?.every, 1), 1),
+    stat: R.STATS.includes(r?.stat) ? r.stat : 'Сила',
+  });
+  c.pools = objects(data.pools).map((p) => ({ name: string(p.name), ...rule(p, 12), lost: num(p.lost) }));
+  c.blocks = objects(data.blocks).map((b) => ({
+    title: string(b.title), text: string(b.text), after: Object.hasOwn(PLACES, b.after) ? b.after : 'hex',
+  }));
+  c.weight = { on: data.weight?.on === true, ...rule(data.weight, 40) };
 
   const settings = { ...(data.weapon_settings || {}) };
   c.weapons = known((Array.isArray(data.weapons) ? data.weapons : []).map((item) => {
@@ -157,6 +180,33 @@ function maxHexes() {
   const b = bonuses();
   const fromStats = Object.values(R.hexBonuses(totalStats(b), ch.hex_main)).reduce((x, y) => x + y, 0);
   return Math.max(ch.hex_base + fromStats + (ch.free_hands ? 1 : 0) + b.hex, 0);
+}
+
+const poolTitle = (p) => `${p.name || 'Шкала'}${p.per ? `(${R.sign(p.per)} за ${p.every} ОХ ${GENITIVE[p.stat]})` : ''}`;
+
+// текущее и максимальное значение своей шкалы
+function poolState(p, st = totalStats()) {
+  const max = R.ruleMax(p, st);
+  return { max, now: Math.max(max - p.lost, 0) };
+}
+
+// вес вещей и сколько персонаж может унести
+function load(st = totalStats()) {
+  const weight = ch.inventory.reduce((sum, e) => sum + E.weights(e.text).weight, 0);
+  const extra = EFFECT_LISTS.flatMap(listEntries).filter((e) => e.active !== false)
+    .reduce((sum, e) => sum + E.weights(e.text).capacity, 0);
+  return { weight, max: Math.max(R.ruleMax(ch.weight, st) + extra, 0) };
+}
+
+function inventoryTitle(st) {
+  if (!ch.weight.on) return { title: 'Инвентарь', rule: '', over: false };
+  const { weight, max } = load(st);
+  const { per, every, stat } = ch.weight;
+  return {
+    title: `Инвентарь(${R.fmt(weight)}/${R.fmt(max)}кг)`,
+    rule: per ? `(${R.sign(per)} к максимуму веса за ${every} ОХ ${GENITIVE[stat]})` : '',
+    over: weight > max,
+  };
 }
 
 const rushHexes = () => (ch.dashed ? Math.floor(maxHexes() / 2) : 0);
@@ -261,6 +311,86 @@ function buildList(key) {
   if (notes.length) box.append(el('p', { className: 'note', textContent: notes.join(' ') }));
 }
 
+// свои блоки на листе персонажа
+function buildBlocks() {
+  for (const box of $$('[data-after]')) {
+    box.replaceChildren();
+    for (const block of ch.blocks.filter((x) => x.after === box.dataset.after)) {
+      const area = el('textarea', {
+        value: block.text, ariaLabel: block.title || 'Свой блок', rows: 1,
+        oninput: (e) => { block.text = e.target.value; grow(e.target); refresh(); },
+      });
+      box.append(el('hr'));
+      if (block.title) box.append(el('h2', { textContent: `${block.title.replace(/:\s*$/, '')}:` }));
+      box.append(area);
+      grow(area);
+    }
+  }
+}
+
+// ---------- вкладка «Настройка» ----------
+function numberField(target, key, label, min = -Infinity) {
+  return el('input', {
+    type: 'number', className: 'tiny', value: target[key], ariaLabel: label,
+    oninput: (e) => { target[key] = Math.max(toInt(e.target.value), min); refresh(); },
+  });
+}
+
+// «Базово [12] +[1] за каждые [5] ОХ [Мудрость]»
+function ruleFields(target) {
+  return el('div', { className: 'line' },
+    el('label', { className: 'inline' }, 'Базово', numberField(target, 'base', 'Базовое значение')),
+    el('label', { className: 'inline' }, '+', numberField(target, 'per', 'Прибавка')),
+    el('label', { className: 'inline' }, 'за каждые', numberField(target, 'every', 'За сколько ОХ', 1)),
+    el('label', { className: 'inline' }, 'ОХ',
+      el('select', { value: target.stat, ariaLabel: 'Характеристика', onchange: (e) => { target.stat = e.target.value; refresh(); } },
+        ...R.STATS.map((s) => el('option', { textContent: s })))));
+}
+
+const removeButton = (list, item) => el('button', {
+  textContent: '✕', className: 'round', title: 'Удалить', ariaLabel: 'Удалить',
+  onclick: () => { list.splice(list.indexOf(item), 1); buildCustom(); buildBlocks(); refresh(); },
+});
+
+function buildCustom() {
+  $('#custom-pools').replaceChildren(...ch.pools.map((p) => el('div', { className: 'custom-item' },
+    el('div', { className: 'entry' },
+      el('input', { value: p.name, placeholder: 'Название шкалы', ariaLabel: 'Название шкалы', oninput: (e) => { p.name = e.target.value; refresh(); } }),
+      removeButton(ch.pools, p)),
+    ruleFields(p))));
+
+  $('#weight-on').checked = ch.weight.on;
+  $('#weight-rule').replaceChildren(ruleFields(ch.weight));
+  $('#weight-rule').hidden = !ch.weight.on;
+
+  const areas = [];
+  $('#custom-blocks').replaceChildren(...ch.blocks.map((block) => {
+    const area = el('textarea', {
+      value: block.text, placeholder: 'Текст блока', ariaLabel: 'Текст блока', rows: 2,
+      oninput: (e) => { block.text = e.target.value; grow(e.target); refresh(); },
+    });
+    areas.push(area);
+    return el('div', { className: 'custom-item' },
+      el('div', { className: 'entry' },
+        el('input', { value: block.title, placeholder: 'Заголовок (можно без него)', ariaLabel: 'Заголовок блока', oninput: (e) => { block.title = e.target.value; refresh(); } }),
+        removeButton(ch.blocks, block)),
+      el('label', { className: 'inline' }, 'Где показывать',
+        el('select', { value: block.after, onchange: (e) => { block.after = e.target.value; refresh(); } },
+          ...Object.entries(PLACES).map(([value, textContent]) => el('option', { value, textContent })))),
+      area);
+  }));
+  areas.forEach(grow);
+}
+
+// настройки из примера: ментальное ХП, части тела и вес инвентаря
+function applyExample() {
+  if (!ch.pools.some((p) => p.name === 'Ментальное ХП')) {
+    ch.pools.push({ name: 'Ментальное ХП', base: 12, per: 1, every: 5, stat: 'Мудрость', lost: 0 });
+  }
+  if (!ch.blocks.some((b) => b.text.startsWith('Голова:'))) ch.blocks.push({ title: '', text: BODY_PARTS, after: 'hex' });
+  ch.weight = { on: true, base: 40, per: 1, every: 1, stat: 'Сила' };
+}
+
 function buildWeapons(st, b) {
   $('#weapons').replaceChildren(...weaponNames().map((name) => {
     const w = WEAPONS[name];
@@ -330,7 +460,6 @@ function finalSheet() {
   const mh = maxHexes();
   const left = Math.max(mh + rushHexes() - ch.hex_spent, 0);
   const box = (value) => `[${value}]`;
-  const line = '█'.repeat(32);
   const pool = (total, lost) => box(`${R.fmt(Math.max(total - lost, 0))}/${R.fmt(total)}`);
   // пустые поля навыков и профессий остаются, в остальных списках пустые записи пропускаются
   const written = (key) => {
@@ -338,34 +467,39 @@ function finalSheet() {
     const shown = SLOTS.includes(key) ? all : all.filter(Boolean);
     return (shown.length ? shown : ['']).map(box);
   };
-  return [
-    'Имя:', box(ch.name),
-    'Класс: ', box(ch.class),
-    'Раса:', box(ch.race),
-    'Мировоззрение:', box(ch.alignment || ''),
-    'Размер персонажа:', ch.height ? box(R.sizeName(ch.height)) + box(`${ch.height} см`) : '[][]',
-    'Уровень:', box(ch.level),
-    line,
-    'HP:', pool(max.hp, ch.hp_lost),
-    'Mana:', pool(max.mana, ch.mana_spent),
-    'Хексы передвижения:', `[${mh}/${left}] [${ch.hex_main}]`,
-    line,
-    ...R.STATS.map((s) => `{${R.sign(R.modifier(st[s]) + b.roll[s])}} ${s} [${st[s]}]`),
-    line,
-    'Навыки:', ...written('skills'),
-    line,
-    'Расовые способности:', ...written('racial'),
-    line,
-    'Божество:', ...written('deity'),
-    line,
-    'Аспект: ', ...written('aspect'),
-    line,
-    'Профессии:', ...written('professions'),
-    line,
-    'Инвентарь:', ...written('inventory'),
-    line,
-    'Монеты судьбы:', box(ch.coins),
-  ].join('\n');
+  const inv = inventoryTitle(st);
+  // массивы - разделы шаблона, строки - места для своих блоков
+  const layout = [
+    [
+      'Имя:', box(ch.name),
+      'Класс: ', box(ch.class),
+      'Раса:', box(ch.race),
+      'Мировоззрение:', box(ch.alignment || ''),
+      'Размер персонажа:', ch.height ? box(R.sizeName(ch.height)) + box(`${ch.height} см`) : '[][]',
+      'Уровень:', box(ch.level),
+    ],
+    [
+      'HP:', pool(max.hp, ch.hp_lost),
+      'Mana:', pool(max.mana, ch.mana_spent),
+      ...ch.pools.flatMap((p) => [`${poolTitle(p)}:`, pool(R.ruleMax(p, st), p.lost)]),
+      'Хексы передвижения:', `[${mh}/${left}] [${ch.hex_main}]`,
+    ],
+    'hex',
+    R.STATS.map((s) => `{${R.sign(R.modifier(st[s]) + b.roll[s])}} ${s} [${st[s]}]`),
+    'stats',
+    ['Навыки:', ...written('skills')], 'skills',
+    ['Расовые способности:', ...written('racial')], 'racial',
+    ['Божество:', ...written('deity')], 'deity',
+    ['Аспект: ', ...written('aspect')], 'aspect',
+    ['Профессии:', ...written('professions')], 'professions',
+    [`${inv.title}${inv.rule}:`, ...written('inventory')], 'inventory',
+    ['Монеты судьбы:', box(ch.coins)],
+  ];
+  const custom = (place) => ch.blocks.filter((x) => x.after === place && (x.title.trim() || x.text.trim()))
+    .map((x) => [...(x.title.trim() ? [`${x.title.trim().replace(/:$/, '')}:`] : []), ...(x.text.trim() ? [x.text.trim()] : [])]);
+  return layout.flatMap((part) => (typeof part === 'string' ? custom(part) : [part]))
+    .map((section) => section.join('\n'))
+    .join(`\n${'█'.repeat(32)}\n`);
 }
 
 // пересчитывает всё вычисляемое; поля ввода не трогает
@@ -391,7 +525,12 @@ function refresh() {
 
   for (const [entry, hint] of effectHints) {
     const found = E.describe(E.parse(entry.text));
-    hint.textContent = !found ? '' : entry.active !== false ? `Учтено: ${found}` : 'Выключено';
+    const parts = [entry.active !== false ? found : ''];
+    const own = ch.weight.on ? E.weights(entry.text) : { weight: 0, capacity: 0 };
+    if (own.capacity && entry.active !== false) parts.push(`переносимый вес ${R.sign(own.capacity)} кг`);
+    if (own.weight && ch.inventory.includes(entry)) parts.push(`вес ${R.fmt(own.weight)} кг`);
+    const counted = parts.filter(Boolean).join(', ');
+    hint.textContent = counted ? `Учтено: ${counted}` : found ? 'Выключено' : '';
   }
 
   const hasWeapons = weaponNames().some((n) => n !== 'Без оружия');
@@ -408,6 +547,23 @@ function refresh() {
   $('#mana').textContent = `[${manaNow}/${R.fmt(max.mana)}]`;
   $('#top-hp').textContent = `HP ${hpNow}/${R.fmt(max.hp)}`;
   $('#top-mana').textContent = `Mana ${manaNow}/${R.fmt(max.mana)}`;
+
+  const pools = ch.pools.map((p) => {
+    const { max: top, now } = poolState(p, st);
+    return { p, value: `${R.fmt(now)}/${R.fmt(top)}` };
+  });
+  $('#pools').replaceChildren(...pools.flatMap(({ p, value }) => [
+    el('h2', { textContent: `${poolTitle(p)}:` }), el('b', { textContent: `[${value}]` })]));
+  $('#top-pools').replaceChildren(...pools.map(({ p, value }) => el('span', { className: 'pool', textContent: `${p.name || 'Шкала'} ${value}` })));
+  $('#pool-buttons').replaceChildren(...ch.pools.map((p) => el('div', { className: 'line' },
+    el('span', { className: 'pool-name', textContent: p.name || 'Шкала' }),
+    el('button', { textContent: 'Потратить', onclick: () => changeValue(R.ruleMax(p, totalStats()), p, 'lost', 1) }),
+    el('button', { textContent: 'Восстановить', onclick: () => changeValue(R.ruleMax(p, totalStats()), p, 'lost', -1) }))));
+
+  const inv = inventoryTitle(st);
+  $('#inventory-title').textContent = `${inv.title}:`;
+  $('#inventory-title').classList.toggle('bad', inv.over);
+  $('#weight-note').textContent = inv.rule;
 
   const mh = maxHexes();
   const rush = rushHexes();
@@ -465,6 +621,8 @@ function bind() {
   $('#use-armor').checked = ch.use_armor;
   $('#roll-result').textContent = '';
   $$('[data-list]').forEach((box) => buildList(box.dataset.list));
+  buildBlocks();
+  buildCustom();
   openWeapons.clear();
   refresh();
 }
@@ -494,6 +652,31 @@ function on(selector, handler, type = 'click') {
   $(selector).addEventListener(type, handler);
 }
 
+const toAmount = (input) => Math.abs(Number($(input).value)) || 0;
+
+// сдвигает потраченное (target[key]) в пределах от 0 до максимума
+function adjust(target, key, limit, direction, value) {
+  const next = Math.min(Math.max(Math.min(target[key], limit) + direction * value, 0), limit);
+  target[key] = Math.round(next * 100) / 100;
+  refresh();
+}
+
+// урон, лечение и траты: в единицах или в процентах от максимума
+function changeValue(max, target, key, direction, armored = false) {
+  const percent = $('#unit').value === 'percent';
+  let value = percent ? (max * toAmount('#amount')) / 100 : toAmount('#amount');
+  value = Math.round(value * 100) / 100;
+  const steps = percent ? [`${toAmount('#amount')}% от ${R.fmt(max)} = ${R.fmt(value)}`] : [];
+  if (armored) {
+    const armor = ch.use_armor ? armorTotal() : 0;
+    if (armor) steps.push(`броня −${armor}`);
+    value = Math.max(value - armor, 0);
+    steps.push(`получено урона: ${R.fmt(value)}`);
+  }
+  adjust(target, key, max, direction, value);
+  if (steps.length) toast(steps.join(', '));
+}
+
 function setup() {
   buildStats();
   $('#alignment').append(el('option', { value: '', textContent: '—' }),
@@ -511,6 +694,9 @@ function setup() {
   $$('nav button').forEach((button) => button.addEventListener('click', () => {
     $$('nav button').forEach((x) => x.classList.toggle('active', x === button));
     $$('main > section').forEach((s) => { s.hidden = s.id !== `tab-${button.dataset.tab}`; });
+    // один и тот же блок правится на двух вкладках, поэтому перерисовываем
+    buildBlocks();
+    buildCustom();
     $$('textarea').forEach(grow);
   }));
   $$('[data-field]').forEach((input) => input.addEventListener('input', () => {
@@ -537,32 +723,14 @@ function setup() {
   on('#coin-down', () => { ch.coins = Math.max(ch.coins - 1, 0); refresh(); });
   on('#coin-up', () => { ch.coins += 1; refresh(); });
 
-  const toAmount = (input) => Math.abs(Number($(input).value)) || 0;
-  const adjust = (key, limit, direction, value) => {
-    const next = Math.min(Math.max(Math.min(ch[key], limit) + direction * value, 0), limit);
-    ch[key] = Math.round(next * 100) / 100;
-    refresh();
-  };
-  // урон, лечение и мана: в единицах или в процентах от максимума
-  const changePool = (pool, key, direction) => {
-    const max = maximums()[pool];
-    const percent = $('#unit').value === 'percent';
-    let value = percent ? (max * toAmount('#amount')) / 100 : toAmount('#amount');
-    value = Math.round(value * 100) / 100;
-    const steps = percent ? [`${toAmount('#amount')}% от ${R.fmt(max)} = ${R.fmt(value)}`] : [];
-    if (pool === 'hp' && direction > 0) {
-      const armor = ch.use_armor ? armorTotal() : 0;
-      if (armor) steps.push(`броня −${armor}`);
-      value = Math.max(value - armor, 0);
-      steps.push(`получено урона: ${R.fmt(value)}`);
-    }
-    adjust(key, max, direction, value);
-    if (steps.length) toast(steps.join(', '));
-  };
-  on('#hp-damage', () => changePool('hp', 'hp_lost', 1));
-  on('#hp-heal', () => changePool('hp', 'hp_lost', -1));
-  on('#mana-spend', () => changePool('mana', 'mana_spent', 1));
-  on('#mana-restore', () => changePool('mana', 'mana_spent', -1));
+  on('#hp-damage', () => changeValue(maximums().hp, ch, 'hp_lost', 1, true));
+  on('#hp-heal', () => changeValue(maximums().hp, ch, 'hp_lost', -1));
+  on('#mana-spend', () => changeValue(maximums().mana, ch, 'mana_spent', 1));
+  on('#mana-restore', () => changeValue(maximums().mana, ch, 'mana_spent', -1));
+  on('#weight-on', (e) => { ch.weight.on = e.target.checked; buildCustom(); refresh(); }, 'change');
+  on('#btn-add-pool', () => { ch.pools.push({ name: '', base: 12, per: 1, every: 5, stat: 'Мудрость', lost: 0 }); buildCustom(); refresh(); });
+  on('#btn-add-block', () => { ch.blocks.push({ title: '', text: '', after: 'hex' }); buildCustom(); buildBlocks(); refresh(); });
+  on('#btn-example', () => { applyExample(); buildCustom(); buildBlocks(); refresh(); toast('Разделы из примера добавлены'); });
   on('#use-armor', (e) => { ch.use_armor = e.target.checked; refresh(); }, 'change');
   on('#armor-down', () => { if (armorTotal() > 0) ch.armor_mod -= 1; refresh(); });
   on('#armor-up', () => { ch.armor_mod += 1; refresh(); });
@@ -576,9 +744,9 @@ function setup() {
   on('#hex-go', () => {
     const limit = maxHexes() + rushHexes();
     if (Math.abs(toInt($('#hex-amount').value)) > limit - ch.hex_spent) return toast('Не хватает хексов передвижения');
-    adjust('hex_spent', limit, 1, toAmount('#hex-amount'));
+    adjust(ch, 'hex_spent', limit, 1, toAmount('#hex-amount'));
   });
-  on('#hex-back', () => adjust('hex_spent', maxHexes() + rushHexes(), -1, toAmount('#hex-amount')));
+  on('#hex-back', () => adjust(ch, 'hex_spent', maxHexes() + rushHexes(), -1, toAmount('#hex-amount')));
   on('#btn-dash', () => {
     if (ch.dashed) return toast('Рывок можно совершить только один раз за круг');
     ch.dashed = true;
@@ -586,7 +754,7 @@ function setup() {
   });
   const newTurn = () => { ch.hex_spent = 0; ch.dashed = false; refresh(); };
   on('#btn-turn', newTurn);
-  on('#btn-rest', () => { ch.hp_lost = 0; ch.mana_spent = 0; ch.armor_mod = 0; newTurn(); });
+  on('#btn-rest', () => { ch.hp_lost = 0; ch.mana_spent = 0; ch.armor_mod = 0; ch.pools.forEach((p) => { p.lost = 0; }); newTurn(); });
   on('#free-hands', (e) => { ch.free_hands = e.target.checked; refresh(); }, 'change');
   on('#hex-base', (e) => { ch.hex_base = Number(e.target.value); refresh(); }, 'change');
 

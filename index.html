@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>Fantasy — лист персонажа</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <div class="toolbar">
@@ -24,6 +24,7 @@
     <div class="summary">
       <span class="hp" id="top-hp"></span>
       <span class="mana" id="top-mana"></span>
+      <span id="top-pools"></span>
       <span class="hex" id="top-hex"></span>
       <span class="coins" id="top-coins"></span>
     </div>
@@ -32,6 +33,7 @@
       <button data-tab="combat">Бой</button>
       <button data-tab="weapons">Оружие</button>
       <button data-tab="final">Итоговый лист</button>
+      <button data-tab="custom">Настройка</button>
     </nav>
   </div>
 
@@ -62,33 +64,43 @@
       <hr>
       <h2>HP:</h2><b id="hp"></b>
       <h2>Mana:</h2><b id="mana"></b>
+      <div id="pools"></div>
       <h2>Хексы передвижения:</h2>
       <div class="line">
         <b id="hex"></b>
         <select class="hex-main" aria-label="Основная характеристика для получения хексов"></select>
       </div>
       <p id="armor"></p>
+      <div data-after="hex"></div>
       <hr>
       <p class="note" id="points-text"></p>
       <div id="stats"></div>
+      <div data-after="stats"></div>
       <hr>
       <h2>Навыки:</h2>
       <div data-list="skills"></div>
+      <div data-after="skills"></div>
       <hr>
       <h2>Расовые способности:</h2>
       <div data-list="racial"></div>
+      <div data-after="racial"></div>
       <hr>
       <h2>Божество:</h2>
       <div data-list="deity"></div>
+      <div data-after="deity"></div>
       <hr>
       <h2>Аспект:</h2>
       <div data-list="aspect"></div>
+      <div data-after="aspect"></div>
       <hr>
       <h2>Профессии:</h2>
       <div data-list="professions"></div>
+      <div data-after="professions"></div>
       <hr>
-      <h2>Инвентарь:</h2>
+      <h2 id="inventory-title">Инвентарь:</h2>
+      <p class="note" id="weight-note"></p>
       <div data-list="inventory" data-label="Название - характеристики"></div>
+      <div data-after="inventory"></div>
       <hr>
       <h2>Монеты судьбы:</h2>
       <div class="line">
@@ -125,6 +137,7 @@
         <label class="check"><input type="checkbox" id="use-armor"> Вычитать броню из урона по HP</label>
         <div class="line"><span class="row-name">HP</span><button id="hp-damage">Урон</button><button id="hp-heal">Лечение</button></div>
         <div class="line"><span class="row-name">Mana</span><button id="mana-spend">Потратить</button><button id="mana-restore">Восстановить</button></div>
+        <div id="pool-buttons"></div>
         <div><button id="btn-rest">Отдых (восстановить всё)</button></div>
       </div>
       <div class="card">
@@ -154,13 +167,36 @@
       <button id="btn-copy" class="primary">Скопировать лист</button>
       <textarea id="final-text" readonly aria-label="Итоговый лист"></textarea>
     </section>
+
+    <section id="tab-custom" hidden>
+      <div class="card">
+        <p class="note">Свои разделы появляются на листе персонажа и в итоговом листе. Настройки сохраняются вместе с персонажем.</p>
+        <button id="btn-example" class="primary">Добавить как в примере: ментальное ХП, части тела, вес</button>
+      </div>
+      <div class="card">
+        <h2>Свои шкалы</h2>
+        <div id="custom-pools"></div>
+        <button id="btn-add-pool" class="link add">+ Добавить шкалу</button>
+      </div>
+      <div class="card">
+        <h2>Свои блоки</h2>
+        <div id="custom-blocks"></div>
+        <button id="btn-add-block" class="link add">+ Добавить блок</button>
+      </div>
+      <div class="card">
+        <h2>Вес инвентаря</h2>
+        <label class="check"><input type="checkbox" id="weight-on"> Считать вес</label>
+        <div id="weight-rule"></div>
+        <p class="note">Вес предмета пишется в его записи: «3 кг» или «500 г». «+10 кг» увеличивает переносимый вес.</p>
+      </div>
+    </section>
   </main>
 
   <div id="toast" role="status"></div>
 
-  <script src="data.js"></script>
-  <script src="rules.js"></script>
-  <script src="effects.js"></script>
-  <script src="app.js"></script>
+  <script src="data.js?v=4"></script>
+  <script src="rules.js?v=4"></script>
+  <script src="effects.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>

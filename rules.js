@@ -172,6 +172,9 @@ function rollDamage({ dice, size, bonus }, random = Math.random) {
   return { rolls, total: Math.max(rolls.reduce((x, y) => x + y, 0) + bonus, 0) };
 }
 
+// «база + per за каждые every ОХ характеристики» (свои шкалы и переносимый вес)
+const ruleMax = ({ base, per, every, stat }, stats) => Math.max(base + Math.floor(stats[stat] / every) * per, 0);
+
 // подставляет положительный модификатор атакующей характеристики в описание навыка
 const fillAbility = (text, mod) => text.replace(
   /положительный модификатор(?: вашей)?(?: атакующей характеристики| ловкости)?/g, String(Math.max(mod, 0)));
@@ -179,7 +182,7 @@ const fillAbility = (text, mod) => text.replace(
 const Rules = {
   STATS, SHORT, DIFFICULTY, ALIGNMENTS, MAX_LEVEL, HEX_THRESHOLDS,
   sign, fmt, modifier, tier, poolFromPoints, poolFromLevels, levelRewards, hexBonuses, flightHexes,
-  statEffects, sizeName, attackStats, weaponDamage, fistDamage, rollDamage, fillAbility,
+  statEffects, sizeName, attackStats, weaponDamage, fistDamage, rollDamage, ruleMax, fillAbility,
 };
 globalThis.Rules = Rules;
 if (typeof module !== 'undefined') module.exports = Rules;

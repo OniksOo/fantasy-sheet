@@ -121,7 +121,7 @@ function readBackward(t, anchor, from, tail, merge) {
 }
 
 const ANCHOR = new RegExp(
-  '((?<![а-яa-z0-9])(?<![dдк]\\d{1,3}\\s{0,2})(?:\\+\\s*|-)\\d+(?:[.,]\\d+)?(?![\\d%])(?![dдк]\\d))'
+  '((?<![а-яa-z0-9])(?<![dдк]\\d{1,3}\\s{0,2})(?:\\+\\s*|-)\\d+(?:[.,]\\d+)?(?![\\d%])(?![dдк]\\d)(?!\\s*кг))'
   + '|(?<![а-я])(?:(преимуществ[а-я]*|премк[а-я]*|преим|прем|адвантаж[а-я]*)|(помех[а-я]*|дизадвантаж[а-я]*)'
   + '|(объедин[а-я]*|слияни[а-я]*|сливаютс[а-я]*|слиты))(?![а-я])', 'g');
 // «броня 3» или «защита: 2» без плюса - только в конце фразы
@@ -221,6 +221,24 @@ function describe(p) {
   return parts.join(', ');
 }
 
+// ---------- вес ----------
+// «3 кг», «500 г», «вес 3» - вес предмета; «+10 кг» - прибавка к переносимому весу
+function weights(text) {
+  const t = String(text).toLowerCase().replace(/ё/g, 'е').replace(/[−–—]/g, '-');
+  let weight = 0;
+  let capacity = 0;
+  const withUnit = /(\+\s*|(?<![а-яa-z0-9])-)?(?<![0-9.,])(\d+(?:[.,]\d+)?)\s*(кг|килограмм[а-я]*|грамм[а-я]*|гр|г)(?![а-яa-z])/g;
+  for (const [, sign, number, unit] of t.matchAll(withUnit)) {
+    const kg = Number(number.replace(',', '.')) / (unit.startsWith('к') ? 1 : 1000);
+    if (!sign) weight += kg;
+    else capacity += sign.startsWith('-') ? -kg : kg;
+  }
+  for (const [, number] of t.matchAll(/(?<![а-я])вес\s*[:=]?\s*(\d+(?:[.,]\d+)?)(?![\d.,]|\s*(?:кг|килограмм|грамм|гр|г(?![а-я])))/g)) {
+    weight += Number(number.replace(',', '.'));
+  }
+  return { weight, capacity };
+}
+
 // ---------- оружие в тексте ----------
 const M = '(?:а|у|ом|е|ы|ов|ами|ах)?';                 // окончания: меч, серп, кинжал
 const F = '(?:а|ы|у|е|ой|ою|ами|ах)';                  // булава, катана
@@ -283,7 +301,7 @@ function findWeapons(text) {
   return found;
 }
 
-const Effects = { parse, combine, describe, mergedGroups, findWeapons, WEAPON_PATTERNS };
+const Effects = { parse, combine, describe, mergedGroups, weights, findWeapons, WEAPON_PATTERNS };
 globalThis.Effects = Effects;
 if (typeof module !== 'undefined') module.exports = Effects;
 })();
