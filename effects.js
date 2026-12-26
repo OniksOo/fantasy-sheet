@@ -1,53 +1,185 @@
-// Распознавание бонусов и оружия в тексте навыков, предметов, способностей и аспекта.
+// Распознавание бонусов и оружия в тексте навыков, профессий, предметов, способностей и аспекта.
+//
+// Как это работает: в тексте ищутся «якоря» (число со знаком, «преимущество», «помеха»,
+// «объединение»), а затем список целей после якоря («+2 к силе и ловкости») или перед ним («Сила +2»).
 (() => {
 'use strict';
 const { STATS, sign } = globalThis.Rules || require('./rules.js');
 
-// \w в JavaScript не понимает кириллицу, поэтому свой набор букв
-const W = '[а-яa-z0-9_]';
-const STAT = '(?:сил(?:а|ы|е|у|ой)|ловкост(?:ь|и|ью)|интеллект(?:а|у|ом)?|мудрост(?:ь|и|ью)'
-  + '|харизм(?:а|ы|е|у|ой)|телосложени(?:е|я|ю|ем|и)|сил|лов|инт|мдр|хар|тел)(?![а-я])';
-const STATS_LIST = `${STAT}(?:\\s*(?:,|и)\\s*(?:к\\s+)?${STAT})*`;
-const PREFIX = { 'сил': 'Сила', 'лов': 'Ловкость', 'инт': 'Интеллект', 'мдр': 'Мудрость', 'муд': 'Мудрость', 'хар': 'Харизма', 'тел': 'Телосложение' };
-const NUM = '(?<![а-яa-z0-9])([+-])\\s*(\\d+)';
-const ROLL = `(?:брос(?:ок|ку|ка|ки|кам|ков)|проверк${W}*|спасброс${W}*|модификатор${W}*)`;
+const END = '(?![а-яa-z])';
+// «баз. и кол. урон»: первое слово без «урона», если следом идёт второй вид урона
+const beforeDamage = (other) => `(?=\\s*(?:,|/|и)\\s*(?:к\\s+)?(?:${other})[а-я.-]*\\s*урон)`;
 
-const statsIn = (text) => (text.match(new RegExp(STAT, 'g')) || []).map((m) => PREFIX[m.slice(0, 3)]);
+// цели бонусов: [тип, варианты написания, чего не должно быть дальше]
+const TARGETS = [
+  ['all', '(?:всем|всех|все|каждой|каждому|каждую)\\s+(?:стат(?:ам|ы|ов|ах)?|характеристик(?:ам|и|ах)?|хар-[а-я]+)'],
+  ['dmgDice', `куб(?:ам|ы|ов|у)?${beforeDamage('баз|кол')}`],
+  ['dmgBase', `(?:базов[а-я]*|базе|база|базу|баз\\.?)${beforeDamage('кол|куб')}`],
+  ['dmgFlat', `(?:количественн[а-я]*|кол-?в[оу]|кол\\.?)${beforeDamage('баз|куб')}`],
+  ['dmgDice', '(?:(?:количеств(?:о|у|а|е)|кол-(?:во|ву|ва)|кол\\.?)\\s*)?(?:куб(?:ик(?:ам|ами|ах|а|ов|и|у|е)?|ам|ами|ах|ов|а|у|ы|е)?|кост(?:ь|и|ей)|дайс(?:ов|а|ы)?)\\s+(?:к\\s+)?урон(?:а|у)?'],
+  ['dmgBase', '(?:базов(?:ый|ому|ого|ым)|базе|база|базу|баз\\.?)\\s*урон(?:а|у|ом)?|урон(?:а|у)?\\s+базов(?:ый|ому|ого)'],
+  ['dmgFlat', '(?:(?:количественн(?:ый|ому|ого|ым)|количеств(?:о|у|а)|кол-(?:во|ву|ва)|кол\\.?)\\s*)?урон(?:а|у|ом)?',
+    '(?!\\s*(?:от\\s+)?(?:заклинан|маги))'],
+  ['armor', 'брон(?:ей|я|е|и|ю)?|защит(?:ой|а|е|ы|у)|доспех(?:у|а)?|армор', '(?!\\s+от\\s+(?:маги|заклинан|огн|холод|яд))'],
+  ['attack', 'атак(?:ам|ах|ой|а|е|и|у)?|попадани(?:ям|е|ю|я)'],
+  ['hp', 'hp|хп|здоровь(?:е|ю|я)|хит(?:ам|ов|ы|у|а)?'],
+  ['mana', 'mana|ман(?:ой|а|ы|е|у)|мп'],
+  ['hex', 'хекс(?:ов|ам|а|у|ы)?'],
+  ['Сила', 'сил(?:ой|ою|а|ы|е|у)?'],
+  ['Ловкость', 'ловкост(?:ью|ь|и)|лов'],
+  ['Интеллект', 'интеллект(?:ом|а|у|е)?|инт'],
+  ['Мудрость', 'мудрост(?:ью|ь|и)|мдр|муд'],
+  ['Харизма', 'харизм(?:ой|ою|а|ы|е|у)|хар(?!-)'],
+  ['Телосложение', 'телосложени(?:ем|ями|е|я|ю|и)|телосложен|тел(?:а|у)?'],
+].map(([type, source, after = '']) => [type, new RegExp(`(?:${source})${END}${after}`, 'y')]);
+
+// слова, которые могут стоять между числом и целью
+const FILLERS = [
+  ['', '\\s+'],
+  ['', '(?:ко|к|на|во|в|по|при|для)(?![а-я])'],
+  ['points', '(?:ох|очк(?:ов|ам|а|о|у|и)|пункт(?:ов|ам|а|у|ы)?|единиц(?:а|ы|у|е)?|ед\\.?)(?![а-я])'],
+  ['', '(?:характеристик(?:ами|ам|ах|а|и|е|у)?|стат(?:ам|ов|а|у|ы|е)?|хар-[а-я]+|значени(?:ю|е|я)|показател(?:ям|ь|ю|я))(?![а-я])'],
+  ['', '(?:макс(?:имальн[а-я]*)?\\.?|класс(?:у|а)?|физическ(?:ой|ому|ую|ая)|ваш(?:ей|ему|у)?|сво(?:ей|ему|ю))(?![а-я])'],
+  ['all', '(?:всем|всех|всему|все)(?![а-я])'],
+  ['roll', '(?:брос(?:ок|ку|ках|кам|ков|ке|ка|ки)|проверк(?:ам|ах|а|и|е|у)|проверок|спасброс(?:ок|ку|ках|кам|ков|ке|ка|ки)|модификатор(?:ам|а|у|ы)?|мод\\.?|куб(?:икам|ику|ика|ик|у)?)(?![а-я])'],
+  ['', '[./:(]'],
+].map(([kind, source]) => [kind, new RegExp(source, 'y')]);
+
+const separator = (extra) => new RegExp(`\\s*(,|/|&|\\+(?!\\s*\\d)|и${END}|а также${END}|плюс${END}(?!\\s*\\d)${extra})\\s*`, 'y');
+const SEPARATOR = separator('');
+const MERGE_SEPARATOR = separator(`|со${END}|с${END}`);
+const OWN_NUMBER = /^\s*[:=]?\s*(?:\+\s*\d|-\d)/;
+
+const groupOf = (type) => (STATS.includes(type) || type === 'all' ? 'stat'
+  : type === 'hp' || type === 'mana' ? 'pool'
+    : type.startsWith('dmg') ? 'damage' : type);
+
+function match(re, text, at, limit) {
+  re.lastIndex = at;
+  const m = re.exec(text);
+  return m && re.lastIndex <= limit && re.lastIndex > at ? { text: m[0], sep: m[1], end: re.lastIndex } : null;
+}
+
+// одна цель вместе со словами перед ней
+function readItem(t, pos, limit) {
+  let p = pos;
+  let hint = null;
+  let all = false;
+  let preposition = false;
+  for (;;) {
+    for (const [type, re] of TARGETS) {
+      const found = match(re, t, p, limit);
+      if (found) return { type, end: found.end, hint, preposition };
+    }
+    let moved = false;
+    for (const [kind, re] of FILLERS) {
+      const found = match(re, t, p, limit);
+      if (!found) continue;
+      p = found.end;
+      if (kind === 'roll' || kind === 'points') hint = kind;
+      if (kind === 'all') all = true;
+      if (/^(?:к|ко|на)$/.test(found.text)) preposition = true;
+      moved = true;
+      break;
+    }
+    if (!moved) break;
+  }
+  // «ко всем броскам» без названия характеристики
+  return all && hint === 'roll' ? { type: 'all', end: p, hint, preposition } : null;
+}
+
+function readList(t, pos, { limit = t.length, backward = false, merge = false } = {}) {
+  const items = [];
+  let item = readItem(t, pos, limit);
+  let roll = false;
+  let end = pos;
+  while (item) {
+    if (item.hint) roll = item.hint === 'roll';
+    items.push({ type: item.type, roll });
+    end = item.end;
+    const sep = match(merge ? MERGE_SEPARATOR : SEPARATOR, t, end, limit);
+    if (!sep) break;
+    const next = readItem(t, sep.end, limit);
+    if (!next) break;
+    // запятая связывает только однородные цели: «к атаке, урон режущий» - это не бонус к урону
+    if (sep.sep === ',' && groupOf(next.type) !== groupOf(item.type) && (backward || !next.preposition)) break;
+    // цель, за которой идёт своё число, относится к этому числу
+    if (!backward && OWN_NUMBER.test(t.slice(next.end))) break;
+    item = next;
+  }
+  return items.length ? { items, start: pos, end } : null;
+}
+
+// список целей, который заканчивается прямо перед якорем
+function readBackward(t, anchor, from, tail, merge) {
+  for (let s = Math.max(from, anchor - 100); s < anchor; s++) {
+    if (s > 0 && /[а-яa-z-]/.test(t[s - 1]) && /[а-яa-z]/.test(t[s])) continue; // только с начала слова
+    const list = readList(t, s, { limit: anchor, backward: true, merge });
+    if (list && tail.test(t.slice(list.end, anchor))) return list;
+  }
+  return null;
+}
+
+const ANCHOR = new RegExp(
+  '((?<![а-яa-z0-9])(?<![dдк]\\d{1,3}\\s{0,2})(?:\\+\\s*|-)\\d+(?:[.,]\\d+)?(?![\\d%])(?![dдк]\\d))'
+  + '|(?<![а-я])(?:(преимуществ[а-я]*|премк[а-я]*|преим|прем|адвантаж[а-я]*)|(помех[а-я]*|дизадвантаж[а-я]*)'
+  + '|(объедин[а-я]*|слияни[а-я]*|сливаютс[а-я]*|слиты))(?![а-я])', 'g');
+// «броня 3» или «защита: 2» без плюса - только в конце фразы
+const PLAIN_ARMOR = /(?<![а-я])(?:броня|защита)\s*[:=]?\s*(\d+)(?=\s*(?:$|[;,)\n]|\.(?!\d)))/g;
+
+const NUMBERS = ['armor', 'attack', 'hp', 'mana', 'hex', 'dmgBase', 'dmgFlat', 'dmgDice'];
 const zeros = () => Object.fromEntries(STATS.map((s) => [s, 0]));
-const empty = () => ({ points: zeros(), roll: zeros(), adv: new Set(), dis: new Set(), armor: 0, attack: 0, hp: 0, mana: 0, hex: 0 });
+const empty = () => ({
+  points: zeros(), roll: zeros(), adv: new Set(), dis: new Set(), merge: [],
+  ...Object.fromEntries(NUMBERS.map((key) => [key, 0])),
+});
+const statsOf = (type) => (type === 'all' ? STATS : STATS.includes(type) ? [type] : []);
 
-// каждый найденный кусок текста учитывается только один раз
 function parse(text) {
   const res = empty();
-  let t = text.toLowerCase().replace(/ё/g, 'е').replace(/[−–]/g, '-');
-  const take = (pattern, handler) => {
-    t = t.replace(new RegExp(pattern, 'g'), (...m) => { handler(m); return ' ; '; });
-  };
-  const add = (bucket, statsText, value) => { for (const s of statsIn(statsText)) res[bucket][s] += value; };
-  const signed = (m, s = 1, n = 2) => parseInt(m[s] + m[n], 10);
+  const t = String(text).toLowerCase().replace(/ё/g, 'е').replace(/[−–—]/g, '-');
+  let used = 0; // до этого места цели уже разобраны
 
-  // преимущество / помеха
-  for (const [word, key] of [['преимуществ', 'adv'], ['помех', 'dis']]) {
-    take(`(?<![а-я])${word}${W}*\\s+(?:на|к|в|при)\\s+(?:${ROLL}\\s+)?(?:(?:на|к)\\s+)?(атак${W}*|${STATS_LIST})`,
-      (m) => (m[1].startsWith('атак') ? ['Атака'] : statsIn(m[1])).forEach((s) => res[key].add(s)));
-    take(`(?<![а-я])${word}${W}*\\s+на\\s+${ROLL}\\s+атак${W}*`, () => res[key].add('Атака'));
+  for (const anchor of t.matchAll(ANCHOR)) {
+    const [whole, number, adv, dis, merge] = anchor;
+    const at = anchor.index;
+    const tail = number ? /^\s*(?:на|[:=])?\s*$/ : /^\s*(?:со|с|[:=-])?\s*$/;
+    let list = readList(t, at + whole.length, { merge: Boolean(merge) });
+    // «Сила +2 ловкость +1»: если цель есть и до числа, и после со своим числом, берём ту, что до
+    if (!list || (number && OWN_NUMBER.test(t.slice(list.end)))) {
+      list = readBackward(t, at, used, tail, Boolean(merge)) || list;
+    }
+    if (!list) continue;
+    used = Math.max(used, list.end);
+
+    if (number) {
+      const value = Number(number.replace(/\s/g, '').replace(',', '.'));
+      const done = new Set(); // «+3 к броне/защите» - это +3, а не +6
+      for (const item of list.items) {
+        const stats = statsOf(item.type);
+        if (stats.length) {
+          const bucket = item.roll ? 'roll' : 'points';
+          for (const s of stats) {
+            if (!done.has(bucket + s)) res[bucket][s] += Math.trunc(value);
+            done.add(bucket + s);
+          }
+        } else if (!done.has(item.type)) {
+          res[item.type] += item.type === 'hp' || item.type === 'mana' ? value : Math.trunc(value);
+          done.add(item.type);
+        }
+      }
+    } else if (merge) {
+      const stats = [...new Set(list.items.flatMap((item) => statsOf(item.type)))];
+      if (stats.length > 1) res.merge.push(stats);
+    } else {
+      const set = adv ? res.adv : res.dis;
+      for (const item of list.items) {
+        statsOf(item.type).forEach((s) => set.add(s));
+        if (item.type === 'attack') set.add('Атака');
+      }
+    }
   }
-  // бросок атаки
-  take(`${NUM}\\s*(?:к\\s+)?(?:${ROLL}\\s+(?:на\\s+)?атак${W}*|атаке|попаданию)`, (m) => { res.attack += signed(m); });
-  // бросок характеристики: «+2 к броску силы», «бросок силы +2»
-  take(`${NUM}\\s*(?:к\\s+)?${ROLL}\\s+(?:на\\s+)?(${STATS_LIST})`, (m) => add('roll', m[3], signed(m)));
-  take(`${ROLL}\\s+(?:на\\s+)?(${STATS_LIST})\\s*:?\\s*${NUM}`, (m) => add('roll', m[1], signed(m, 2, 3)));
-  // очки характеристик: «+4 к ОХ силы», «+4 ОХ к силе», «+4 к силе», «сила +4»
-  take(`${NUM}\\s*(?:к\\s+)?(?:ох\\s+)?(?:к\\s+)?(${STATS_LIST})`, (m) => add('points', m[3], signed(m)));
-  take(`(?<![а-я])(?:ох\\s+)?(${STATS_LIST})\\s*:?\\s*${NUM}(?!\\s*(?:к\\s|брон|защит|хекс|[dд]\\d))`,
-    (m) => add('points', m[1], signed(m, 2, 3)));
-  // остальное
-  for (const [key, words] of [['armor', `(?:брон|защит)${W}*`], ['hp', `(?:hp|хп|здоров${W}*)`],
-    ['mana', '(?:mana|ман[аеуы])'], ['hex', `хекс${W}*`]]) {
-    const handler = (m) => { res[key] += signed(m); };
-    take(`${NUM}\\s*(?:ед\\.?\\s*)?(?:к\\s+)?(?:макс${W}*\\s+)?${words}`, handler);
-    take(`(?<![а-я])${words}\\s*:?\\s*${NUM}`, handler);
-  }
+  for (const m of t.matchAll(PLAIN_ARMOR)) res.armor += Number(m[1]);
   return res;
 }
 
@@ -56,18 +188,34 @@ function combine(list) {
   for (const p of list) {
     for (const s of STATS) { total.points[s] += p.points[s]; total.roll[s] += p.roll[s]; }
     for (const key of ['adv', 'dis']) p[key].forEach((x) => total[key].add(x));
-    for (const key of ['armor', 'attack', 'hp', 'mana', 'hex']) total[key] += p[key];
+    total.merge.push(...p.merge);
+    for (const key of NUMBERS) total[key] += p[key];
   }
   return total;
+}
+
+// пересекающиеся объединения складываются в одно
+function mergedGroups(lists) {
+  const groups = [];
+  for (const list of lists) {
+    const set = new Set(list);
+    for (let i = groups.length - 1; i >= 0; i--) {
+      if ([...groups[i]].some((s) => set.has(s))) { groups[i].forEach((s) => set.add(s)); groups.splice(i, 1); }
+    }
+    groups.push(set);
+  }
+  return groups.map((g) => STATS.filter((s) => g.has(s)));
 }
 
 function describe(p) {
   const parts = [];
   for (const s of STATS) if (p.points[s]) parts.push(`${s} ${sign(p.points[s])} ОХ`);
   for (const s of STATS) if (p.roll[s]) parts.push(`бросок (${s}) ${sign(p.roll[s])}`);
-  for (const s of [...p.adv].sort()) parts.push(`преимущество: ${s}`);
-  for (const s of [...p.dis].sort()) parts.push(`помеха: ${s}`);
-  for (const [key, name] of [['armor', 'защита'], ['attack', 'бросок атаки'], ['hp', 'HP'], ['mana', 'Mana'], ['hex', 'хексы']]) {
+  if (p.adv.size) parts.push(`преимущество: ${[...p.adv].sort().join(', ')}`);
+  if (p.dis.size) parts.push(`помеха: ${[...p.dis].sort().join(', ')}`);
+  for (const group of mergedGroups(p.merge)) parts.push(`объединение: ${group.join(' + ')}`);
+  for (const [key, name] of [['armor', 'защита'], ['attack', 'бросок атаки'], ['dmgBase', 'баз. урон'],
+    ['dmgFlat', 'кол. урон'], ['dmgDice', 'кубы урона'], ['hp', 'HP'], ['mana', 'Mana'], ['hex', 'хексы']]) {
     if (p[key]) parts.push(`${name} ${sign(p[key])}`);
   }
   return parts.join(', ');
@@ -135,7 +283,7 @@ function findWeapons(text) {
   return found;
 }
 
-const Effects = { parse, combine, describe, findWeapons, WEAPON_PATTERNS };
+const Effects = { parse, combine, describe, mergedGroups, findWeapons, WEAPON_PATTERNS };
 globalThis.Effects = Effects;
 if (typeof module !== 'undefined') module.exports = Effects;
 })();

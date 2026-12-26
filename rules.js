@@ -5,13 +5,13 @@
 const STATS = ['Сила', 'Ловкость', 'Интеллект', 'Мудрость', 'Харизма', 'Телосложение'];
 const SHORT = { 'Сила': 'СИЛ', 'Ловкость': 'ЛОВ', 'Интеллект': 'ИНТ', 'Мудрость': 'МДР', 'Харизма': 'ХАР', 'Телосложение': 'ТЕЛ' };
 
-// название: [очки характеристик, очки от стартовых предметов, монеты судьбы]
+// название: [очки характеристик, монеты судьбы]
 const DIFFICULTY = {
-  'Казуальный': [25, 4, 3],
-  'Лёгкий': [20, 4, 2],
-  'Нормальный': [15, 3, 2],
-  'Сложный': [10, 2, 2],
-  'Кошмарный': [8, 1, 1],
+  'Казуальный': [25, 3],
+  'Лёгкий': [20, 2],
+  'Нормальный': [15, 2],
+  'Сложный': [10, 2],
+  'Кошмарный': [8, 1],
 };
 
 const ALIGNMENTS = {
@@ -154,6 +154,24 @@ function weaponDamage(stats, weapon, stat, twoHands, freeHands) {
   return { mod, base, amount, notes };
 }
 
+// урон самого персонажа кулаками в виде 2d3+4: кубы, кость («базовый урон») и бонус («количественный»)
+function fistDamage(stats, stat, freeHands, fx) {
+  const positive = Math.max(modifier(stats[stat]), 0);
+  const base = stat === 'Ловкость' ? AGI_DAMAGE[tier(stats[stat])] : 0;
+  const strength = stat === 'Сила' ? STR_DAMAGE[tier(stats[stat])] : 0;
+  const unarmed = 1 + positive + (freeHands ? Math.ceil(positive / 2) : 0);
+  const dice = Math.max(1 + fx.dmgDice, 1);
+  const size = Math.max(3 + base + fx.dmgBase, 1);
+  const bonus = strength + unarmed + fx.dmgFlat;
+  const formula = `${dice > 1 ? dice : ''}d${size}${bonus ? sign(bonus) : ''}`;
+  return { dice, size, bonus, formula, base, strength, unarmed };
+}
+
+function rollDamage({ dice, size, bonus }, random = Math.random) {
+  const rolls = Array.from({ length: Math.min(dice, 100) }, () => 1 + Math.floor(random() * size));
+  return { rolls, total: Math.max(rolls.reduce((x, y) => x + y, 0) + bonus, 0) };
+}
+
 // подставляет положительный модификатор атакующей характеристики в описание навыка
 const fillAbility = (text, mod) => text.replace(
   /положительный модификатор(?: вашей)?(?: атакующей характеристики| ловкости)?/g, String(Math.max(mod, 0)));
@@ -161,7 +179,7 @@ const fillAbility = (text, mod) => text.replace(
 const Rules = {
   STATS, SHORT, DIFFICULTY, ALIGNMENTS, MAX_LEVEL, HEX_THRESHOLDS,
   sign, fmt, modifier, tier, poolFromPoints, poolFromLevels, levelRewards, hexBonuses, flightHexes,
-  statEffects, sizeName, attackStats, weaponDamage, fillAbility,
+  statEffects, sizeName, attackStats, weaponDamage, fistDamage, rollDamage, fillAbility,
 };
 globalThis.Rules = Rules;
 if (typeof module !== 'undefined') module.exports = Rules;

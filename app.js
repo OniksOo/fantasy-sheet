@@ -6,7 +6,9 @@ const E = Effects;
 
 const SAVE_PREFIX = 'fantasy.char.'; // сохранённые персонажи в памяти браузера
 const DRAFT_KEY = 'fantasy.draft';   // автосохранение открытого листа
-const EFFECT_LISTS = ['skills', 'racial', 'aspect', 'inventory']; // их текст даёт бонусы
+const SLOTS = ['skills', 'professions'];  // число полей задаётся уровнем
+const EFFECT_LISTS = ['skills', 'professions', 'racial', 'aspect', 'inventory']; // их текст даёт бонусы
+const GENITIVE = { 'Сила': 'силы', 'Ловкость': 'ловкости', 'Интеллект': 'интеллекта', 'Мудрость': 'мудрости', 'Харизма': 'харизмы', 'Телосложение': 'телосложения' };
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -32,16 +34,17 @@ function newCharacter() {
     name: '', class: '', race: '', alignment: null, height: 0,
     level: 1, level_mods: [], // [мод. ТЕЛ, мод. ИНТ] для уровней 2+
     difficulty: 'Нормальный',
-    points: byStat(0), items: byStat(0),
+    points: byStat(0),
     hp_lost: 0, mana_spent: 0,
     hex_base: 4, hex_main: 'Ловкость', hex_spent: 0, dashed: false, free_hands: true,
     coins: 2,
-    skills: [], racial: [], deity: [], aspect: [], inventory: [],
+    skills: [], professions: [], racial: [], deity: [], aspect: [], inventory: [],
+    fist_stat: 'Сила', armor_mod: 0, use_armor: true,
     weapons: [], hidden_weapons: [], weapon_settings: {}, had_weapons: false,
   };
 }
 
-// проверяет загруженные данные; понимает и файлы из прошлых (Flet) версий
+// проверяет загруженные данные; понимает и сохранения прошлых версий
 function normalize(data) {
   if (!data || typeof data !== 'object' || !data.points || typeof data.points !== 'object') {
     throw new Error('это не лист персонажа');
@@ -50,10 +53,12 @@ function normalize(data) {
   const int = (v, fallback = 0) => (Number.isFinite(v) ? Math.trunc(v) : fallback);
   const num = (v) => (Number.isFinite(v) ? Math.max(v, 0) : 0);
   const known = (list) => (Array.isArray(list) ? list : []).filter((n) => Object.hasOwn(WEAPONS, n));
+  // раньше у записи были отдельные название и описание
   const entries = (v) => {
-    if (typeof v === 'string') return v ? [{ title: '', text: v, active: true }] : [];
-    return (Array.isArray(v) ? v : []).filter((e) => e && typeof e === 'object')
-      .map((e) => ({ title: String(e.title ?? ''), text: String(e.text ?? ''), active: e.active !== false }));
+    if (typeof v === 'string') return v ? [{ text: v, active: true }] : [];
+    return (Array.isArray(v) ? v : []).filter((e) => e && typeof e === 'object').map((e) => ({
+      text: [e.title, e.text].filter(Boolean).map(String).join(' - '), active: e.active !== false,
+    }));
   };
 
   for (const key of ['name', 'class', 'race']) if (typeof data[key] === 'string') c[key] = data[key];
@@ -66,10 +71,7 @@ function normalize(data) {
     const pair = Array.isArray(data.level_mods) ? data.level_mods[i] : null;
     return [int(pair?.[0]), int(pair?.[1])];
   });
-  for (const s of R.STATS) {
-    c.points[s] = int(data.points[s]);
-    c.items[s] = int(data.items?.[s]);
-  }
+  for (const s of R.STATS) c.points[s] = int(data.points[s]);
   c.hp_lost = num(data.hp_lost);
   c.mana_spent = num(data.mana_spent);
   c.hex_spent = num(data.hex_spent);
@@ -78,7 +80,14 @@ function normalize(data) {
   c.dashed = data.dashed === true;
   c.free_hands = data.free_hands !== false;
   c.had_weapons = data.had_weapons === true;
-  for (const key of ['skills', 'racial', 'deity', 'aspect', 'inventory']) c[key] = entries(data[key]);
+  for (const key of ['skills', 'professions', 'racial', 'deity', 'aspect', 'inventory']) c[key] = entries(data[key]);
+  // очки от стартовых предметов из прошлой версии становятся записью в инвентаре
+  const fromItems = R.STATS.map((s) => [s, int(data.items?.[s])]).filter(([, v]) => v)
+    .map(([s, v]) => `${R.sign(v)} к ОХ ${GENITIVE[s]}`);
+  if (fromItems.length) c.inventory.push({ text: `Стартовые предметы: ${fromItems.join(', ')}`, active: true });
+  if (R.STATS.includes(data.fist_stat)) c.fist_stat = data.fist_stat;
+  c.armor_mod = int(data.armor_mod);
+  c.use_armor = data.use_armor !== false;
 
   const settings = { ...(data.weapon_settings || {}) };
   c.weapons = known((Array.isArray(data.weapons) ? data.weapons : []).map((item) => {
@@ -109,16 +118,35 @@ let ch = newCharacter();
 try { ch = normalize(JSON.parse(store.get(DRAFT_KEY))); } catch { /* черновика нет */ }
 
 // ---------- расчёты по текущему персонажу ----------
-const bonuses = () => E.combine(EFFECT_LISTS.flatMap((key) => ch[key])
-  .filter((e) => e.active !== false).map((e) => E.parse(`${e.title}; ${e.text}`)));
+const slotCount = (key) => R.levelRewards(ch.level)[key];
 
-function totalStats(extra = bonuses().points) {
-  return Object.fromEntries(R.STATS.map((s) => [s, ch.points[s] + ch.items[s] + extra[s]]));
+// поля навыков и профессий: столько, сколько положено по уровню (лишние хранятся, но не действуют)
+function slots(key) {
+  const count = slotCount(key);
+  while (ch[key].length < count) ch[key].push({ text: '', active: true });
+  return ch[key].slice(0, count);
 }
+
+const listEntries = (key) => (SLOTS.includes(key) ? slots(key) : ch[key]);
+
+const bonuses = () => E.combine(EFFECT_LISTS.flatMap(listEntries)
+  .filter((e) => e.active !== false && e.text.trim()).map((e) => E.parse(e.text)));
+
+function totalStats(b = bonuses()) {
+  const total = Object.fromEntries(R.STATS.map((s) => [s, ch.points[s] + b.points[s]]));
+  for (const group of E.mergedGroups(b.merge)) {
+    const sum = group.reduce((acc, s) => acc + total[s], 0);
+    group.forEach((s) => { total[s] = sum; });
+  }
+  return total;
+}
+
+const armorTotal = (b = bonuses()) => Math.max(b.armor + ch.armor_mod, 0);
+const fist = (b = bonuses()) => R.fistDamage(totalStats(b), ch.fist_stat, ch.free_hands, b);
 
 function maximums() {
   const b = bonuses();
-  const st = totalStats(b.points);
+  const st = totalStats(b);
   return {
     hp: Math.max(R.poolFromPoints(st['Телосложение']) + R.poolFromLevels(ch.level_mods.map((m) => m[0])) + b.hp, 0),
     mana: Math.max(R.poolFromPoints(st['Интеллект']) + R.poolFromLevels(ch.level_mods.map((m) => m[1])) + b.mana, 0),
@@ -127,7 +155,7 @@ function maximums() {
 
 function maxHexes() {
   const b = bonuses();
-  const fromStats = Object.values(R.hexBonuses(totalStats(b.points), ch.hex_main)).reduce((x, y) => x + y, 0);
+  const fromStats = Object.values(R.hexBonuses(totalStats(b), ch.hex_main)).reduce((x, y) => x + y, 0);
   return Math.max(ch.hex_base + fromStats + (ch.free_hands ? 1 : 0) + b.hex, 0);
 }
 
@@ -138,12 +166,14 @@ function currentMods() {
   return [R.modifier(st['Телосложение']), R.modifier(st['Интеллект'])];
 }
 
-// оружие из инвентаря и аспекта плюс добавленное вручную
+const carriedWeapons = () => [...ch.inventory, ...ch.aspect].flatMap((e) => E.findWeapons(e.text));
+
+// оружие из инвентаря и аспекта плюс добавленное вручную; без оружия и щита - «Без оружия»
 function weaponNames() {
-  const found = ['inventory', 'aspect'].flatMap((key) => ch[key])
-    .flatMap((e) => E.findWeapons(`${e.title}; ${e.text}`))
-    .filter((n) => !ch.hidden_weapons.includes(n));
-  return [...new Set([...found, ...ch.weapons])];
+  const carried = carriedWeapons();
+  const list = [...new Set([...carried.filter((n) => !ch.hidden_weapons.includes(n)), ...ch.weapons])];
+  if (!carried.length && !list.includes('Без оружия')) list.unshift('Без оружия');
+  return list;
 }
 
 // ---------- отрисовка ----------
@@ -161,19 +191,18 @@ function toast(text) {
 
 function buildStats() {
   for (const s of R.STATS) {
-    const input = (label, key) => el('input', {
-      type: 'number', ariaLabel: `${s}: ${label}`,
-      oninput: (e) => { ch[key][s] = toInt(e.target.value); refresh(); },
-    });
     const nodes = {
       mod: el('b', { className: 'mod' }), total: el('b', { className: 'total' }),
-      notes: el('p', { className: 'note' }), points: input('ОХ', 'points'), items: input('старт. предметы', 'items'),
+      notes: el('p', { className: 'note' }),
+      points: el('input', {
+        type: 'number', ariaLabel: `${s}: ОХ`,
+        oninput: (e) => { ch.points[s] = toInt(e.target.value); refresh(); },
+      }),
     };
     statNodes[s] = nodes;
     $('#stats').append(el('div', { className: 'stat' },
       nodes.mod, el('span', { className: 'stat-name', textContent: s }), nodes.total,
       el('label', { className: 'field-points' }, el('small', { textContent: 'ОХ' }), nodes.points),
-      el('label', { className: 'field-items' }, el('small', { textContent: 'Старт. предм.' }), nodes.items),
       nodes.notes));
   }
 }
@@ -183,20 +212,31 @@ function toInt(text) {
   return Number.isInteger(n) ? n : 0;
 }
 
+// высота поля подстраивается под текст
+function grow(area) {
+  if (!area.offsetParent) return; // вкладка скрыта
+  area.style.height = 'auto';
+  area.style.height = `${area.scrollHeight + 2}px`;
+}
+
 function buildList(key) {
   const box = $(`[data-list="${key}"]`);
-  const label = box.dataset.label || 'Описание';
+  const fixed = SLOTS.includes(key);
+  const label = box.dataset.label || 'Название - описание';
   for (let i = effectHints.length - 1; i >= 0; i--) if (effectHints[i][2] === key) effectHints.splice(i, 1);
   box.replaceChildren();
-  for (const entry of ch[key]) {
-    const edit = (field) => (e) => { entry[field] = e.target.value; refresh(); };
-    box.append(el('div', { className: 'entry' },
-      el('input', { value: entry.title, placeholder: 'Название', ariaLabel: 'Название', oninput: edit('title') }),
-      el('textarea', { value: entry.text, placeholder: label, ariaLabel: label, rows: 2, oninput: edit('text') }),
-      el('button', {
-        textContent: '✕', className: 'round', title: 'Удалить', ariaLabel: 'Удалить',
-        onclick: () => { ch[key].splice(ch[key].indexOf(entry), 1); buildList(key); refresh(); },
-      })));
+  const list = listEntries(key);
+  list.forEach((entry, index) => {
+    const name = fixed ? `${key === 'skills' ? 'Навык' : 'Профессия'} ${index + 1}` : label;
+    const area = el('textarea', {
+      value: entry.text, placeholder: name, ariaLabel: name, rows: 1,
+      oninput: (e) => { entry.text = e.target.value; grow(e.target); refresh(); },
+    });
+    box.append(el('div', { className: 'entry' }, area, !fixed && el('button', {
+      textContent: '✕', className: 'round', title: 'Удалить', ariaLabel: 'Удалить',
+      onclick: () => { ch[key].splice(ch[key].indexOf(entry), 1); buildList(key); refresh(); },
+    })));
+    grow(area);
     if (EFFECT_LISTS.includes(key)) {
       const hint = el('span', { className: 'hint' });
       effectHints.push([entry, hint, key]);
@@ -206,11 +246,19 @@ function buildList(key) {
           'действует'),
         hint));
     }
+  });
+  if (!fixed) {
+    box.append(el('button', {
+      textContent: '+ Добавить', className: 'link add',
+      onclick: () => { ch[key].push({ text: '', active: true }); buildList(key); refresh(); },
+    }));
+    return;
   }
-  box.append(el('button', {
-    textContent: '+ Добавить', className: 'link add',
-    onclick: () => { ch[key].push({ title: '', text: '', active: true }); buildList(key); refresh(); },
-  }));
+  const extra = ch[key].slice(list.length).filter((e) => e.text.trim()).length;
+  const notes = [];
+  if (!list.length) notes.push('Первая профессия появится на 5 уровне.');
+  if (extra) notes.push(`Ещё записей сохранено: ${extra}. Они появятся на следующих уровнях.`);
+  if (notes.length) box.append(el('p', { className: 'note', textContent: notes.join(' ') }));
 }
 
 function buildWeapons(st, b) {
@@ -220,6 +268,10 @@ function buildWeapons(st, b) {
     const item = ch.weapon_settings[name] ||= { stat: allowed[0], two_hands: false };
     if (!allowed.includes(item.stat)) item.stat = allowed[0];
     const d = R.weaponDamage(st, w, item.stat, item.two_hands, ch.free_hands);
+    d.base += b.dmgBase;
+    d.amount += b.dmgFlat;
+    if (b.dmgDice) d.notes.push(`Кубы урона: ${R.sign(b.dmgDice)}`);
+    const unarmed = name === 'Без оружия';
     const attack = d.mod + b.roll[item.stat] + b.attack;
     const has = (set) => set.has(item.stat) || set.has('Атака');
     if (has(b.adv) || (item.stat === 'Сила' && R.tier(st['Сила']) === 6)) d.notes.push('Атака с преимуществом');
@@ -244,8 +296,13 @@ function buildWeapons(st, b) {
       el('h2', { textContent: name }),
       el('p', { className: 'note', textContent: w.props.join(', ') || w.category }),
       el('p', { textContent: distance }),
-      el('p', { className: 'numbers', textContent: `Атака: ${R.sign(attack)}   Базовый урон: ${R.sign(d.base)}   Количественный урон: ${R.sign(d.amount)}` }),
-      ...d.notes.map((n) => el('p', { className: 'note', textContent: n })),
+      el('p', {
+        className: 'numbers',
+        textContent: unarmed
+          ? `Атака: ${R.sign(attack)}   Урон: ${R.fistDamage(st, item.stat, ch.free_hands, b).formula}`
+          : `Атака: ${R.sign(attack)}   Базовый урон: ${R.sign(d.base)}   Количественный урон: ${R.sign(d.amount)}`,
+      }),
+      ...(unarmed ? d.notes.filter((n) => n.startsWith('Атака')) : d.notes).map((n) => el('p', { className: 'note', textContent: n })),
       options,
       el('details', {
         open: openWeapons.has(name),
@@ -254,11 +311,11 @@ function buildWeapons(st, b) {
       el('summary', { textContent: 'Свойство и навыки' }),
       el('p', { className: 'note', textContent: w.trait }),
       ...w.abilities.map((a) => el('p', { textContent: R.fillAbility(a, d.mod) }))),
-      el('button', {
+      (ch.weapons.includes(name) || !unarmed) && el('button', {
         textContent: 'Убрать', className: 'link',
         onclick: () => {
           ch.weapons = ch.weapons.filter((n) => n !== name);
-          if (!ch.hidden_weapons.includes(name)) ch.hidden_weapons.push(name);
+          if (!unarmed && !ch.hidden_weapons.includes(name)) ch.hidden_weapons.push(name);
           refresh();
         },
       }));
@@ -268,15 +325,18 @@ function buildWeapons(st, b) {
 // пересчитывает всё вычисляемое; поля ввода не трогает
 function refresh() {
   const b = bonuses();
-  const st = totalStats(b.points);
+  const st = totalStats(b);
   const eff = R.statEffects(st);
+  const groups = E.mergedGroups(b.merge);
 
   for (const s of R.STATS) {
     const nodes = statNodes[s];
     nodes.mod.textContent = `{${R.sign(R.modifier(st[s]) + b.roll[s])}}`;
     nodes.total.textContent = `[${st[s]}]`;
     const notes = [...eff[s]];
-    if (b.points[s]) notes.push(`ОХ от эффектов: ${R.sign(b.points[s])}`);
+    const group = groups.find((g) => g.includes(s));
+    if (group) notes.push(`Объединено: ${group.join(' + ')}`);
+    if (b.points[s]) notes.push(`ОХ: своих ${ch.points[s]}, от эффектов ${R.sign(b.points[s])}`);
     if (b.roll[s]) notes.push(`Бросок от эффектов: ${R.sign(b.roll[s])}`);
     if (b.adv.has(s)) notes.push('ПРЕИМУЩЕСТВО');
     if (b.dis.has(s)) notes.push('ПОМЕХА');
@@ -284,7 +344,7 @@ function refresh() {
   }
 
   for (const [entry, hint] of effectHints) {
-    const found = E.describe(E.parse(`${entry.title}; ${entry.text}`));
+    const found = E.describe(E.parse(entry.text));
     hint.textContent = !found ? '' : entry.active !== false ? `Учтено: ${found}` : 'Выключено';
   }
 
@@ -310,7 +370,16 @@ function refresh() {
   $('#top-hex').textContent = `Хексы ${left}/${mh}${rush ? ` (+${rush} рывок)` : ''}`;
   $('#coins').textContent = `[${ch.coins}]`;
   $('#top-coins').textContent = `Монеты судьбы ${ch.coins}`;
-  $('#armor').textContent = b.armor ? `Броня/защита: ${R.sign(b.armor)}` : '';
+  const armor = armorTotal(b);
+  $('#armor').textContent = armor ? `Броня/защита: ${armor}` : '';
+  $('#armor-total').textContent = `[${armor}]`;
+  $('#armor-hint').textContent = `От эффектов ${R.sign(b.armor)}, вручную ${R.sign(ch.armor_mod)}.`;
+
+  const punch = fist(b);
+  $('#fist').textContent = punch.formula;
+  $('#fist-hint').textContent = `Кубов: ${punch.dice} (эффекты ${R.sign(b.dmgDice)}). `
+    + `Кость d${punch.size}: кулаки 3, Ловкость ${R.sign(punch.base)}, эффекты ${R.sign(b.dmgBase)}. `
+    + `Бонус ${R.sign(punch.bonus)}: без оружия ${R.sign(punch.unarmed)}, Сила ${R.sign(punch.strength)}, эффекты ${R.sign(b.dmgFlat)}.`;
 
   const hexParts = Object.entries(R.hexBonuses(st, ch.hex_main)).map(([k, v]) => `${R.SHORT[k]} ${v}`);
   $('#hex-hint').textContent = `Максимум = база ${ch.hex_base} + ${hexParts.join(' + ')}`
@@ -323,14 +392,11 @@ function refresh() {
   $$('.hex-main').forEach((s) => { s.value = ch.hex_main; });
 
   const rw = R.levelRewards(ch.level);
-  const [pool, itemPool] = R.DIFFICULTY[ch.difficulty];
+  const [pool] = R.DIFFICULTY[ch.difficulty];
   const sum = (o) => Object.values(o).reduce((x, y) => x + y, 0);
   const free = pool + rw.points - sum(ch.points);
-  const freeItems = itemPool - sum(ch.items);
-  $('#points-text').textContent = `Свободно ОХ: ${free} из ${pool + rw.points}. От стартовых предметов: ${freeItems} из ${itemPool}.`;
-  $('#points-text').classList.toggle('bad', free < 0 || freeItems < 0);
-  $('#skills-text').textContent = `Навыков: ${ch.skills.length} из ${rw.skills}`;
-  $('#skills-text').classList.toggle('bad', ch.skills.length > rw.skills);
+  $('#points-text').textContent = `Свободно ОХ: ${free} из ${pool + rw.points}.`;
+  $('#points-text').classList.toggle('bad', free < 0);
   $('#reward-text').textContent = `ОХ за уровни: ${rw.points}. Профессий по уровню: ${rw.professions}. `
     + `HP за уровни: +${R.fmt(R.poolFromLevels(ch.level_mods.map((m) => m[0])))}, `
     + `Mana: +${R.fmt(R.poolFromLevels(ch.level_mods.map((m) => m[1])))}.`;
@@ -346,10 +412,10 @@ function bind() {
   $('#height').value = ch.height;
   $('#difficulty').value = ch.difficulty;
   $('#hex-base').value = ch.hex_base;
-  for (const s of R.STATS) {
-    statNodes[s].points.value = ch.points[s];
-    statNodes[s].items.value = ch.items[s];
-  }
+  for (const s of R.STATS) statNodes[s].points.value = ch.points[s];
+  $('#fist-stat').value = ch.fist_stat;
+  $('#use-armor').checked = ch.use_armor;
+  $('#roll-result').textContent = '';
   $$('[data-list]').forEach((box) => buildList(box.dataset.list));
   openWeapons.clear();
   refresh();
@@ -392,12 +458,12 @@ function setup() {
   const categories = [...new Set(Object.values(WEAPONS).map((w) => w.category))];
   $('#weapon-choice').append(...categories.map((c) => el('optgroup', { label: c },
     ...Object.keys(WEAPONS).filter((n) => WEAPONS[n].category === c).map((n) => el('option', { textContent: n })))));
-  $('#tab-rules').append(...Object.entries(RULES_TEXT).map(([title, body]) => el('details', { className: 'card' },
-    el('summary', { textContent: title }), el('pre', { textContent: body }))));
+  $('#fist-stat').append(...['Сила', 'Ловкость', 'Телосложение'].map((s) => el('option', { textContent: s })));
 
   $$('nav button').forEach((button) => button.addEventListener('click', () => {
     $$('nav button').forEach((x) => x.classList.toggle('active', x === button));
     $$('main > section').forEach((s) => { s.hidden = s.id !== `tab-${button.dataset.tab}`; });
+    $$('textarea').forEach(grow);
   }));
   $$('[data-field]').forEach((input) => input.addEventListener('input', () => {
     ch[input.dataset.field] = input.value;
@@ -407,7 +473,7 @@ function setup() {
   on('#height', (e) => { ch.height = Math.max(toInt(e.target.value), 0); refresh(); }, 'input');
   on('#difficulty', (e) => {
     ch.difficulty = e.target.value;
-    ch.coins = R.DIFFICULTY[ch.difficulty][2];
+    ch.coins = R.DIFFICULTY[ch.difficulty][1];
     refresh();
   }, 'change');
 
@@ -415,34 +481,56 @@ function setup() {
     ch.level = Math.min(Math.max(ch.level + delta, 1), R.MAX_LEVEL);
     while (ch.level_mods.length < ch.level - 1) ch.level_mods.push(currentMods());
     ch.level_mods.length = ch.level - 1;
+    SLOTS.forEach(buildList);
     refresh();
   };
   on('#level-down', () => changeLevel(-1));
   on('#level-up', () => changeLevel(1));
-  on('#btn-recalc', () => {
-    ch.level_mods = Array.from({ length: ch.level - 1 }, currentMods);
-    refresh();
-    toast('Прибавки за уровни пересчитаны по текущим модификаторам');
-  });
-
   on('#coin-down', () => { ch.coins = Math.max(ch.coins - 1, 0); refresh(); });
   on('#coin-up', () => { ch.coins += 1; refresh(); });
 
-  const adjust = (key, limit, direction, input) => {
-    const value = Math.abs(toInt($(input).value));
-    ch[key] = Math.min(Math.max(Math.min(ch[key], limit) + direction * value, 0), limit);
+  const toAmount = (input) => Math.abs(Number($(input).value)) || 0;
+  const adjust = (key, limit, direction, value) => {
+    const next = Math.min(Math.max(Math.min(ch[key], limit) + direction * value, 0), limit);
+    ch[key] = Math.round(next * 100) / 100;
     refresh();
   };
-  on('#hp-damage', () => adjust('hp_lost', maximums().hp, 1, '#amount'));
-  on('#hp-heal', () => adjust('hp_lost', maximums().hp, -1, '#amount'));
-  on('#mana-spend', () => adjust('mana_spent', maximums().mana, 1, '#amount'));
-  on('#mana-restore', () => adjust('mana_spent', maximums().mana, -1, '#amount'));
+  // урон, лечение и мана: в единицах или в процентах от максимума
+  const changePool = (pool, key, direction) => {
+    const max = maximums()[pool];
+    const percent = $('#unit').value === 'percent';
+    let value = percent ? (max * toAmount('#amount')) / 100 : toAmount('#amount');
+    value = Math.round(value * 100) / 100;
+    const steps = percent ? [`${toAmount('#amount')}% от ${R.fmt(max)} = ${R.fmt(value)}`] : [];
+    if (pool === 'hp' && direction > 0) {
+      const armor = ch.use_armor ? armorTotal() : 0;
+      if (armor) steps.push(`броня −${armor}`);
+      value = Math.max(value - armor, 0);
+      steps.push(`получено урона: ${R.fmt(value)}`);
+    }
+    adjust(key, max, direction, value);
+    if (steps.length) toast(steps.join(', '));
+  };
+  on('#hp-damage', () => changePool('hp', 'hp_lost', 1));
+  on('#hp-heal', () => changePool('hp', 'hp_lost', -1));
+  on('#mana-spend', () => changePool('mana', 'mana_spent', 1));
+  on('#mana-restore', () => changePool('mana', 'mana_spent', -1));
+  on('#use-armor', (e) => { ch.use_armor = e.target.checked; refresh(); }, 'change');
+  on('#armor-down', () => { if (armorTotal() > 0) ch.armor_mod -= 1; refresh(); });
+  on('#armor-up', () => { ch.armor_mod += 1; refresh(); });
+  on('#fist-stat', (e) => { ch.fist_stat = e.target.value; $('#roll-result').textContent = ''; refresh(); }, 'change');
+  on('#btn-roll', () => {
+    const punch = fist();
+    const { rolls, total } = R.rollDamage(punch);
+    const bonus = punch.bonus ? ` ${punch.bonus > 0 ? '+' : '−'} ${Math.abs(punch.bonus)}` : '';
+    $('#roll-result').textContent = `${punch.formula} → [${rolls.join(', ')}]${bonus} = ${total}`;
+  });
   on('#hex-go', () => {
     const limit = maxHexes() + rushHexes();
     if (Math.abs(toInt($('#hex-amount').value)) > limit - ch.hex_spent) return toast('Не хватает хексов передвижения');
-    adjust('hex_spent', limit, 1, '#hex-amount');
+    adjust('hex_spent', limit, 1, toAmount('#hex-amount'));
   });
-  on('#hex-back', () => adjust('hex_spent', maxHexes() + rushHexes(), -1, '#hex-amount'));
+  on('#hex-back', () => adjust('hex_spent', maxHexes() + rushHexes(), -1, toAmount('#hex-amount')));
   on('#btn-dash', () => {
     if (ch.dashed) return toast('Рывок можно совершить только один раз за круг');
     ch.dashed = true;
@@ -450,7 +538,7 @@ function setup() {
   });
   const newTurn = () => { ch.hex_spent = 0; ch.dashed = false; refresh(); };
   on('#btn-turn', newTurn);
-  on('#btn-rest', () => { ch.hp_lost = 0; ch.mana_spent = 0; newTurn(); });
+  on('#btn-rest', () => { ch.hp_lost = 0; ch.mana_spent = 0; ch.armor_mod = 0; newTurn(); });
   on('#free-hands', (e) => { ch.free_hands = e.target.checked; refresh(); }, 'change');
   on('#hex-base', (e) => { ch.hex_base = Number(e.target.value); refresh(); }, 'change');
 

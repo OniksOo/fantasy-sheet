@@ -31,7 +31,6 @@
       <button data-tab="sheet" class="active">Персонаж</button>
       <button data-tab="combat">Бой</button>
       <button data-tab="weapons">Оружие</button>
-      <button data-tab="rules">Правила</button>
     </nav>
   </div>
 
@@ -59,7 +58,6 @@
         <label class="inline">Сложность <select id="difficulty"></select></label>
       </div>
       <p class="note" id="reward-text"></p>
-      <div><button id="btn-recalc" class="link">Пересчитать уровни по текущим статам</button></div>
       <hr>
       <h2>HP:</h2><b id="hp"></b>
       <h2>Mana:</h2><b id="mana"></b>
@@ -74,7 +72,6 @@
       <div id="stats"></div>
       <hr>
       <h2>Навыки:</h2>
-      <p class="note" id="skills-text"></p>
       <div data-list="skills"></div>
       <hr>
       <h2>Расовые способности:</h2>
@@ -86,8 +83,11 @@
       <h2>Аспект:</h2>
       <div data-list="aspect"></div>
       <hr>
+      <h2>Профессии:</h2>
+      <div data-list="professions"></div>
+      <hr>
       <h2>Инвентарь:</h2>
-      <div data-list="inventory" data-label="Характеристики"></div>
+      <div data-list="inventory" data-label="Название - характеристики"></div>
       <hr>
       <h2>Монеты судьбы:</h2>
       <div class="line">
@@ -99,8 +99,29 @@
 
     <section id="tab-combat" hidden>
       <div class="card">
+        <h2>Урон и броня</h2>
+        <div class="line">
+          <span class="row-name">Броня</span>
+          <button id="armor-down" class="round" aria-label="Брони меньше">−</button>
+          <b id="armor-total"></b>
+          <button id="armor-up" class="round" aria-label="Брони больше">+</button>
+        </div>
+        <p class="note" id="armor-hint"></p>
+        <p>Урон кулаками: <b id="fist" class="big"></b></p>
+        <div class="line">
+          <label class="inline">Атакующая характеристика <select id="fist-stat"></select></label>
+          <button id="btn-roll" class="primary">Бросить урон</button>
+        </div>
+        <p class="note" id="fist-hint"></p>
+        <p class="big" id="roll-result" aria-live="polite"></p>
+      </div>
+      <div class="card">
         <h2>HP и Mana</h2>
-        <label class="inline">Значение <input type="number" id="amount" value="1" min="0" class="short"></label>
+        <div class="line">
+          <label class="inline">Значение <input type="number" id="amount" value="1" min="0" step="any" class="short"></label>
+          <select id="unit" aria-label="Единицы"><option value="flat">ед.</option><option value="percent">% от макс.</option></select>
+        </div>
+        <label class="check"><input type="checkbox" id="use-armor"> Вычитать броню из урона по HP</label>
         <div class="line"><span class="row-name">HP</span><button id="hp-damage">Урон</button><button id="hp-heal">Лечение</button></div>
         <div class="line"><span class="row-name">Mana</span><button id="mana-spend">Потратить</button><button id="mana-restore">Восстановить</button></div>
         <div><button id="btn-rest">Отдых (восстановить всё)</button></div>
@@ -127,8 +148,6 @@
       </div>
       <div id="weapons"></div>
     </section>
-
-    <section id="tab-rules" hidden></section>
   </main>
 
   <div id="toast" role="status"></div>

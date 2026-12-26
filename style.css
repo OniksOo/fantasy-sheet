@@ -55,27 +55,26 @@ b { font-size: 18px; }
 
 .stat {
   display: grid; align-items: center; gap: 2px 12px; padding: 6px 0;
-  grid-template-columns: 3.5rem 9rem 3.5rem 6rem 7rem 1fr;
-  grid-template-areas: "mod name total points items ." "notes notes notes notes notes notes";
+  grid-template-columns: 3.5rem 9rem 3.5rem 6rem 1fr;
+  grid-template-areas: "mod name total points ." "notes notes notes notes notes";
 }
 .stat .mod { grid-area: mod; color: var(--accent); }
 .stat-name { grid-area: name; }
 .stat .total { grid-area: total; }
 .field-points { grid-area: points; }
-.field-items { grid-area: items; }
 .stat label small { display: block; color: var(--dim); font-size: 11px; }
 .stat .note { grid-area: notes; }
 
-.entry { display: grid; grid-template-columns: 1fr 2fr auto; gap: 8px; align-items: start; margin-top: 6px; }
+.entry { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; }
+.entry textarea { flex: 1; resize: none; overflow: hidden; }
 .add { align-self: flex-start; }
-
+.big { font-size: 20px; }
 .numbers { font-weight: 700; white-space: pre-wrap; }
 #weapons { display: flex; flex-direction: column; gap: 8px; }
 #weapon-choice { flex: 1; width: auto; }
 .weapon button { align-self: flex-start; }
 details summary { cursor: pointer; padding: 4px 0; }
 details p { margin-top: 6px; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 14px; margin: 0; }
 
 #toast {
   position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
@@ -87,10 +86,8 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 
 
 @media (max-width: 560px) {
   .stat {
-    grid-template-columns: 3.5rem 1fr 1fr;
-    grid-template-areas: "mod name total" "points points items" "notes notes notes";
+    gap: 2px 6px;
+    grid-template-columns: 2.8rem 1fr 3rem 4.5rem;
+    grid-template-areas: "mod name total points" "notes notes notes notes";
   }
-  .stat .total { text-align: right; }
-  .entry { grid-template-columns: 1fr auto; }
-  .entry textarea { grid-column: 1 / -1; grid-row: 2; }
 }
