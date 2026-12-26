@@ -65,6 +65,7 @@ b { font-size: 18px; }
 .stat label small { display: block; color: var(--dim); font-size: 11px; }
 .stat .note { grid-area: notes; }
 
+#final-text { resize: none; overflow: hidden; }
 .entry { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; }
 .entry textarea { flex: 1; resize: none; overflow: hidden; }
 .add { align-self: flex-start; }
@@ -85,6 +86,8 @@ details p { margin-top: 6px; }
 #toast.show { opacity: 1; }
 
 @media (max-width: 560px) {
+  #final-text { font-size: 12px; padding: 8px 6px; }
+  nav button { padding: 7px 7px; font-size: 15px; white-space: nowrap; }
   .stat {
     gap: 2px 6px;
     grid-template-columns: 2.8rem 1fr 3rem 4.5rem;

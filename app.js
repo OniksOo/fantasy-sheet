@@ -322,6 +322,52 @@ function buildWeapons(st, b) {
   }));
 }
 
+// лист персонажа текстом по шаблону, чтобы скопировать и отправить
+function finalSheet() {
+  const b = bonuses();
+  const st = totalStats(b);
+  const max = maximums();
+  const mh = maxHexes();
+  const left = Math.max(mh + rushHexes() - ch.hex_spent, 0);
+  const box = (value) => `[${value}]`;
+  const line = '█'.repeat(32);
+  const pool = (total, lost) => box(`${R.fmt(Math.max(total - lost, 0))}/${R.fmt(total)}`);
+  // пустые поля навыков и профессий остаются, в остальных списках пустые записи пропускаются
+  const written = (key) => {
+    const all = listEntries(key).map((e) => e.text.trim());
+    const shown = SLOTS.includes(key) ? all : all.filter(Boolean);
+    return (shown.length ? shown : ['']).map(box);
+  };
+  return [
+    'Имя:', box(ch.name),
+    'Класс: ', box(ch.class),
+    'Раса:', box(ch.race),
+    'Мировоззрение:', box(ch.alignment || ''),
+    'Размер персонажа:', ch.height ? box(R.sizeName(ch.height)) + box(`${ch.height} см`) : '[][]',
+    'Уровень:', box(ch.level),
+    line,
+    'HP:', pool(max.hp, ch.hp_lost),
+    'Mana:', pool(max.mana, ch.mana_spent),
+    'Хексы передвижения:', `[${mh}/${left}] [${ch.hex_main}]`,
+    line,
+    ...R.STATS.map((s) => `{${R.sign(R.modifier(st[s]) + b.roll[s])}} ${s} [${st[s]}]`),
+    line,
+    'Навыки:', ...written('skills'),
+    line,
+    'Расовые способности:', ...written('racial'),
+    line,
+    'Божество:', ...written('deity'),
+    line,
+    'Аспект: ', ...written('aspect'),
+    line,
+    'Профессии:', ...written('professions'),
+    line,
+    'Инвентарь:', ...written('inventory'),
+    line,
+    'Монеты судьбы:', box(ch.coins),
+  ].join('\n');
+}
+
 // пересчитывает всё вычисляемое; поля ввода не трогает
 function refresh() {
   const b = bonuses();
@@ -402,6 +448,8 @@ function refresh() {
     + `Mana: +${R.fmt(R.poolFromLevels(ch.level_mods.map((m) => m[1])))}.`;
 
   buildWeapons(st, b);
+  $('#final-text').value = finalSheet();
+  grow($('#final-text'));
   store.set(DRAFT_KEY, JSON.stringify(ch));
 }
 
@@ -541,6 +589,18 @@ function setup() {
   on('#btn-rest', () => { ch.hp_lost = 0; ch.mana_spent = 0; ch.armor_mod = 0; newTurn(); });
   on('#free-hands', (e) => { ch.free_hands = e.target.checked; refresh(); }, 'change');
   on('#hex-base', (e) => { ch.hex_base = Number(e.target.value); refresh(); }, 'change');
+
+  on('#btn-copy', async () => {
+    const area = $('#final-text');
+    try {
+      await navigator.clipboard.writeText(area.value);
+    } catch {
+      // старые браузеры и открытие файла с диска
+      area.select();
+      if (!document.execCommand('copy')) return toast('Не получилось скопировать. Выделите текст и нажмите Ctrl+C');
+    }
+    toast('Лист скопирован');
+  });
 
   on('#btn-add-weapon', () => {
     const name = $('#weapon-choice').value;

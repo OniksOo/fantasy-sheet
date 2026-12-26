@@ -31,6 +31,7 @@
       <button data-tab="sheet" class="active">Персонаж</button>
       <button data-tab="combat">Бой</button>
       <button data-tab="weapons">Оружие</button>
+      <button data-tab="final">Итоговый лист</button>
     </nav>
   </div>
 
@@ -147,6 +148,11 @@
         <button id="btn-add-weapon" class="primary">Добавить</button>
       </div>
       <div id="weapons"></div>
+    </section>
+
+    <section id="tab-final" class="card" hidden>
+      <button id="btn-copy" class="primary">Скопировать лист</button>
+      <textarea id="final-text" readonly aria-label="Итоговый лист"></textarea>
     </section>
   </main>
 
